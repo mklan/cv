@@ -53,17 +53,22 @@ jobs:
         run: mkdir -p output && cp cv.png output/cv.png && cp cv.pdf output/cv.pdf
 
       - name: Push to User Github Page
-        # Don't fail the whole build when the PAT is expired/invalid.
-        # To re-enable deploy: renew PAT and save as API_TOKEN_GITHUB secret.
-        continue-on-error: true
-        uses: cpina/github-action-push-to-another-repository@main
+        # Same-owner deploy via SSH deploy key (CV_DEPLOY_KEY secret +
+        # write deploy key on mklan.github.io). No PAT expiry, no third-party action.
         env:
-          API_TOKEN_GITHUB: ${{ secrets.API_TOKEN_GITHUB }}
-        with:
-          source-directory: "output"
-          destination-github-username: "mklan"
-          destination-repository-name: "mklan.github.io"
-          user-email: "deploy@bot.org"
-          target-branch: main
-          target-directory: 'cv'
+          SSH_DEPLOY_KEY: ${{ secrets.CV_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_DEPLOY_KEY" > ~/.ssh/cv_deploy
+          chmod 600 ~/.ssh/cv_deploy
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/cv_deploy -o StrictHostKeyChecking=no"
+          rm -rf /tmp/site && git clone --depth 1 --branch main git@github.com:mklan/mklan.github.io.git /tmp/site
+          mkdir -p /tmp/site/cv
+          cp output/cv.pdf output/cv.png /tmp/site/cv/
+          cd /tmp/site
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add cv/cv.pdf cv/cv.png
+          git diff --staged --quiet || git commit -m "Update from https://github.com/mklan/cv/commit/$GITHUB_SHA"
+          git push origin HEAD:main
 
