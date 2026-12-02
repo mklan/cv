@@ -19,14 +19,18 @@ jobs:
   build:
     # The type of runner that the job will run on
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Install deps
-        run: sudo apt-get install -y ghostscript texlive-latex-base texlive-fonts-recommended texlive-fonts-extra texlive-latex-extra aptitude ghostscript
+        run: sudo apt-get update && sudo apt-get install -y ghostscript texlive-latex-base texlive-fonts-recommended texlive-fonts-extra texlive-latex-extra
 
       - name: render cv.pdf
         run: pdflatex cv.tex
@@ -35,17 +39,20 @@ jobs:
         run: gs -sDEVICE=png16m -dSAFER -dBATCH -dNOPAUSE -r600 -sOutputFile=cv.png cv.pdf
         
       - name: Commit changes
-        uses: EndBug/add-and-commit@v7
+        uses: EndBug/add-and-commit@v9
         with:
-          branch: main
-          branch_mode: create
           message: 'rendered new version [skip ci]'
           add: '*.pdf *.png'
+          pull: '--rebase --autostash'
 
       - name: Copy cv files to output
-        run: mkdir output && cp cv.png output/cv.png && cp cv.pdf output/cv.pdf
+        run: mkdir -p output && cp cv.png output/cv.png && cp cv.pdf output/cv.pdf
 
       - name: Push to User Github Page
+        # Skip deploy instead of failing the whole build when the PAT is missing/expired.
+        # To re-enable: create a fine-grained PAT with Contents: read+write on mklan.github.io
+        # and save it as repo secret API_TOKEN_GITHUB (Settings > Secrets > Actions).
+        if: ${{ secrets.API_TOKEN_GITHUB != '' }}
         uses: cpina/github-action-push-to-another-repository@main
         env:
           API_TOKEN_GITHUB: ${{ secrets.API_TOKEN_GITHUB }}
