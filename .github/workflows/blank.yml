@@ -29,18 +29,66 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install deps
-        run: sudo apt-get update && sudo apt-get install -y ghostscript texlive-latex-base texlive-fonts-recommended texlive-fonts-extra texlive-latex-extra
+      - name: Detect if render needed
+        # Skips the whole TeX toolchain when there is nothing new to build:
+        # - cv.tex unchanged in this push AND cv.pdf/cv.png already committed, or
+        # - the tip commit message contains [skip render].
+        # PRs and manual runs always render.
+        id: changes
+        run: |
+          set -e
+          if git log -1 --pretty=%B | grep -q '\[skip render\]'; then
+            echo "render=false" >> "$GITHUB_OUTPUT"
+            echo "cv.tex skipped via [skip render] commit tag."
+            exit 0
+          fi
+          if [ ! -f cv.pdf ] || [ ! -f cv.png ]; then
+            echo "render=true" >> "$GITHUB_OUTPUT"
+            echo "cv.pdf/cv.png missing, render needed."
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "push" ]; then
+            BEFORE="${{ github.event.before }}"
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              echo "render=true" >> "$GITHUB_OUTPUT"
+              echo "New branch/history, render needed."
+            elif ! git cat-file -e "$BEFORE" 2>/dev/null; then
+              echo "render=true" >> "$GITHUB_OUTPUT"
+              echo "Base commit not found locally, render needed."
+            elif git diff --name-only "$BEFORE" "$GITHUB_SHA" -- cv.tex | grep -q .; then
+              echo "render=true" >> "$GITHUB_OUTPUT"
+              echo "cv.tex changed, render needed."
+            else
+              echo "render=false" >> "$GITHUB_OUTPUT"
+              echo "cv.tex unchanged and outputs present, skipping TeX toolchain."
+            fi
+          else
+            echo "render=true" >> "$GITHUB_OUTPUT"
+            echo "PR/manual run, render needed."
+          fi
 
       - name: render cv.pdf
-        run: pdflatex cv.tex
-        
+        # Prebuilt TeX Live (small scheme) instead of 25 min of apt installs.
+        # Host stays on ubuntu for git/ssh; only pdflatex runs in the container.
+        if: steps.changes.outputs.render == 'true'
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD:/work" -w /work \
+            texlive/texlive:latest-small \
+            pdflatex -interaction=nonstopmode cv.tex
+
       - name: render cv.png
-        run: gs -sDEVICE=png16m -dSAFER -dBATCH -dNOPAUSE -r600 -sOutputFile=cv.png cv.pdf
-        
+        # ghostscript alone is tiny (~seconds via apt), only TeX was slow.
+        if: steps.changes.outputs.render == 'true'
+        run: |
+          command -v gs >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ghostscript; }
+          gs -sDEVICE=png16m -dSAFER -dBATCH -dNOPAUSE -r600 -sOutputFile=cv.png cv.pdf
+
       - name: Commit changes
         # Pure git: no third-party JS action, so no Node 20/24 deprecation.
         # Uses the built-in GITHUB_TOKEN (contents:write above). [skip ci] avoids loops.
+        if: steps.changes.outputs.render == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -50,11 +98,13 @@ jobs:
           git push origin HEAD:main
 
       - name: Copy cv files to output
+        if: steps.changes.outputs.render == 'true'
         run: mkdir -p output && cp cv.png output/cv.png && cp cv.pdf output/cv.pdf
 
       - name: Push to User Github Page
         # Same-owner deploy via SSH deploy key (CV_DEPLOY_KEY secret +
         # write deploy key on mklan.github.io). No PAT expiry, no third-party action.
+        if: steps.changes.outputs.render == 'true'
         env:
           SSH_DEPLOY_KEY: ${{ secrets.CV_DEPLOY_KEY }}
         run: |
@@ -72,3 +122,6 @@ jobs:
           git diff --staged --quiet || git commit -m "Update from https://github.com/mklan/cv/commit/$GITHUB_SHA"
           git push origin HEAD:main
 
+      - name: Nothing to render
+        if: steps.changes.outputs.render != 'true'
+        run: echo "cv.tex unchanged (or [skip render]) and cv.pdf/cv.png already committed — TeX toolchain skipped."
