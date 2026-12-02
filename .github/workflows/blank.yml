@@ -49,9 +49,9 @@ jobs:
         run: mkdir -p output && cp cv.png output/cv.png && cp cv.pdf output/cv.pdf
 
       - name: Push to User Github Page
-        # Skip deploy instead of failing the whole build when the PAT is missing/expired.
-        # To re-enable: create a fine-grained PAT with Contents: read+write on mklan.github.io
-        # and save it as repo secret API_TOKEN_GITHUB (Settings > Secrets > Actions).
+        # Don't fail the whole build when the PAT is expired/invalid.
+        # To re-enable deploy: renew PAT and save as API_TOKEN_GITHUB secret.
+        continue-on-error: true
         if: ${{ secrets.API_TOKEN_GITHUB != '' }}
         uses: cpina/github-action-push-to-another-repository@main
         env:
