@@ -52,7 +52,7 @@ jobs:
         # Don't fail the whole build when the PAT is expired/invalid.
         # To re-enable deploy: renew PAT and save as API_TOKEN_GITHUB secret.
         continue-on-error: true
-        if: ${{ secrets.API_TOKEN_GITHUB != '' }}
+        if: "${{ secrets.API_TOKEN_GITHUB != '' }}"
         uses: cpina/github-action-push-to-another-repository@main
         env:
           API_TOKEN_GITHUB: ${{ secrets.API_TOKEN_GITHUB }}
